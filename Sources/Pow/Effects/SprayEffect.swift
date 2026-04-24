@@ -11,11 +11,12 @@ public extension AnyChangeEffect {
     /// - Parameters:
     ///   - origin: The origin of the particles.
     ///   - layer: The `ParticleLayer` on which to render the effect, default is `local`.
+    ///   - particleCount: The number of particles to emit, default is the current spray amount.
     ///   - particles: The particles to emit.
-    static func spray(origin: UnitPoint = .center, layer: ParticleLayer = .local, @ViewBuilder _ particles: () -> some View) -> AnyChangeEffect {
+    static func spray(origin: UnitPoint = .center, layer: ParticleLayer = .local, particleCount: Int = 11, @ViewBuilder _ particles: () -> some View) -> AnyChangeEffect {
         let particles = particles()
         return .simulation({ change in
-            SpraySimulation(view: particles, impulseCount: change, origin: origin, layer: layer)
+            SpraySimulation(view: particles, impulseCount: change, particleCount: particleCount, origin: origin, layer: layer)
         })
     }
 }
@@ -24,6 +25,8 @@ internal struct SpraySimulation<ParticleView: View>: ViewModifier, Simulative {
     var particle: ParticleView
 
     var impulseCount: Int = 0
+
+    var particleCount: Int = 11
 
     var initialVelocity: CGFloat = 0.0
 
@@ -46,9 +49,10 @@ internal struct SpraySimulation<ParticleView: View>: ViewModifier, Simulative {
     @Environment(\.particleLayerNames)
     var particleLayerNames
 
-    init(view: ParticleView, impulseCount: Int, initialVelocity: CGFloat = 0.0, origin: UnitPoint = .center, layer: ParticleLayer) {
+    init(view: ParticleView, impulseCount: Int, particleCount: Int = 11, initialVelocity: CGFloat = 0.0, origin: UnitPoint = .center, layer: ParticleLayer) {
         self.particle = view
         self.impulseCount = impulseCount
+        self.particleCount = particleCount
         self.initialVelocity = initialVelocity
         self.origin = origin
         self.layer = layer
@@ -89,66 +93,63 @@ internal struct SpraySimulation<ParticleView: View>: ViewModifier, Simulative {
                     nextSymbol = context.resolveSymbol(id: i)
                 }
 
-                guard let symbol = symbols.first else { return }
+                let particleCount = max(0, self.particleCount)
+
+                guard let symbol = symbols.first, particleCount > 0 else { return }
 
                 let symbolWidth  = clamp(0, symbol.size.width,  size.width  / 6)
                 let symbolHeight = clamp(0, symbol.size.height, size.height / 8)
 
                 context.translateBy(x: size.width / 2, y: insets.top + (size.height - insets.top - insets.bottom) / 2)
 
-                let indices: SIMD16<Float>       = SIMD16<Float>(stride(from: 0.0, to: 16, by: 1))
-                let scaleFactors: SIMD16<Float>  = SIMD16<Float>(stride(from: 0.0, to: 16, by: 1).map { (f: Float) in
-                    f.truncatingRemainder(dividingBy: 5.0) / 5.0
-                })
-                let value: SIMD16<Float>         = indices / 10
-
-                /// To simply the expression :rolleyes:
-                let adjustedValue: SIMD16<Float> = (value - 0.5)
-
-                // in degrees
-                let angles: SIMD16<Float>     = value * 45 - 45 / 2.0
-
                 for ping in pings {
                     var rng = SeededRandomNumberGenerator(seed: ping.id)
 
-                    let symbolOffset = (0...10).randomElement(using: &rng) ?? 0
-
-                    let value2: SIMD16<Float>  = SIMD16<Float>.random(in: 0.0 ... 1.0, using: &rng) + scaleFactors
+                    let symbolOffset = (0 ..< particleCount).randomElement(using: &rng) ?? 0
 
                     let insetAmount: Float = cos(ping.progress) * pow(ping.progress, 1) * -Float(symbolHeight) * 2.5
 
-                    let phases: SIMD16<Float>     = (ping.progress * 0.75) + value2
-                    let sineScales: SIMD16<Float> = simd_abs(sin(phases * SIMD16(repeating: .pi)))
-                    let scales: SIMD16<Float>     = sineScales * (1.0 - pow(ping.progress, 8.0)) * pow(ping.progress, 0.25)
+                    for baseIndex in stride(from: 0, to: particleCount, by: 16) {
+                        let chunkCount = min(16, particleCount - baseIndex)
+                        let indices: SIMD16<Float> = SIMD16<Float>(stride(from: Float(baseIndex), to: Float(baseIndex + 16), by: 1))
+                        let scaleFactors: SIMD16<Float> = SIMD16<Float>((0 ..< 16).map { offset in
+                            Float((baseIndex + offset) % 5) / 5.0
+                        })
+                        let value: SIMD16<Float> = indices / 10
+                        let adjustedValue: SIMD16<Float> = value - 0.5
+                        let angles: SIMD16<Float> = value * 45 - 45 / 2.0
+                        let value2: SIMD16<Float> = SIMD16<Float>.random(in: 0.0 ... 1.0, using: &rng) + scaleFactors
+                        let phases: SIMD16<Float> = (ping.progress * 0.75) + value2
+                        let sineScales: SIMD16<Float> = simd_abs(sin(phases * SIMD16(repeating: .pi)))
+                        let scales: SIMD16<Float> = sineScales * (1.0 - pow(ping.progress, 8.0)) * pow(ping.progress, 0.25)
+                        let brightness: SIMD16<Float> = .random(in: -0.1 ... 0.1, using: &rng)
+                        let x: SIMD16<Float> = adjustedValue * (sin(ping.progress * Float.pi) * Float(symbolWidth) * -2)
+                        let y: SIMD16<Float> = insetAmount - (value2 * ping.progress) * Float(symbolHeight) * 2.5
 
-                    let brightness: SIMD16<Float> = .random(in: -0.1 ... 0.1, using: &rng)
+                        for i in 0 ..< chunkCount {
+                            let point = CGPoint(x: x[i], y: y[i])
 
-                    let x: SIMD16<Float> = adjustedValue * (sin(ping.progress * Float.pi) * Float(symbolWidth) * -2)
-                    let y: SIMD16<Float> = insetAmount - (value2 * ping.progress) * Float(symbolHeight) * 2.5
+                            let angle = Angle(degrees: angles[i])
+                            let scale = Double(scales[i])
 
-                    for i in 0...10 {
-                        let point = CGPoint(x: x[i], y: y[i])
+                            let symbol = symbols[(baseIndex + i + symbolOffset) % symbols.count]
 
-                        let angle = Angle(degrees: angles[i])
-                        let scale = Double(scales[i])
+                            // If we're drawing in the particle group, fade in the
+                            // the particles as we're no longer drawing behind the
+                            // view.
+                            if hasParticleLayer {
+                                context.opacity = clamp(Double(ping.progress) * 4)
+                            }
 
-                        let symbol = symbols[(i + symbolOffset) % symbols.count]
+                            context.drawLayer { context in
+                                context.addFilter(.brightness(Double(brightness[i])))
 
-                        // If we're drawing in the particle group, fade in the
-                        // the particles as we're no longer drawing behind the
-                        // view.
-                        if hasParticleLayer {
-                            context.opacity = clamp(Double(ping.progress) * 4)
-                        }
-
-                        context.drawLayer { context in
-                            context.addFilter(.brightness(Double(brightness[i])))
-
-                            context.rotate(by: .degrees(Double(ping.progress) * -angle.degrees + -angle.degrees * 0.25))
-                            context.translateBy(x: point.x, y: point.y)
-                            context.scaleBy(x: scale, y: scale)
-                            context.rotate(by: .degrees(sqrt(Double(ping.progress) * 2) * angle.degrees - angle.degrees * 0.25))
-                            context.draw(symbol, at: .zero)
+                                context.rotate(by: .degrees(Double(ping.progress) * -angle.degrees + -angle.degrees * 0.25))
+                                context.translateBy(x: point.x, y: point.y)
+                                context.scaleBy(x: scale, y: scale)
+                                context.rotate(by: .degrees(sqrt(Double(ping.progress) * 2) * angle.degrees - angle.degrees * 0.25))
+                                context.draw(symbol, at: .zero)
+                            }
                         }
                     }
                 }
