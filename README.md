@@ -83,10 +83,11 @@ likeButton
   - `origin`: The origin of the particles.
   - `layer`: The `ParticleLayer` on which to render the effect, default is `local`.
   - `particleCount`: The number of particles to emit.
+  - `haptics`: Whether to play the spray haptics.
   - `particles`: The particles to emit.
 
 ```swift
-static func spray(origin: UnitPoint = .center, layer: ParticleLayer = .local, particleCount: Int = 11, @ViewBuilder _ particles: () -> some View) -> AnyChangeEffect
+static func spray(origin: UnitPoint = .center, layer: ParticleLayer = .local, particleCount: Int = 11, haptics: Bool = true, @ViewBuilder _ particles: () -> some View) -> AnyChangeEffect
 ```
 
 ### Haptic Feedback

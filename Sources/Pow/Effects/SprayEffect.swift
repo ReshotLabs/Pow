@@ -12,11 +12,12 @@ public extension AnyChangeEffect {
     ///   - origin: The origin of the particles.
     ///   - layer: The `ParticleLayer` on which to render the effect, default is `local`.
     ///   - particleCount: The number of particles to emit, default is the current spray amount.
+    ///   - haptics: Whether to play the spray haptics, default is `true`.
     ///   - particles: The particles to emit.
-    static func spray(origin: UnitPoint = .center, layer: ParticleLayer = .local, particleCount: Int = 11, @ViewBuilder _ particles: () -> some View) -> AnyChangeEffect {
+    static func spray(origin: UnitPoint = .center, layer: ParticleLayer = .local, particleCount: Int = 11, haptics: Bool = true, @ViewBuilder _ particles: () -> some View) -> AnyChangeEffect {
         let particles = particles()
         return .simulation({ change in
-            SpraySimulation(view: particles, impulseCount: change, particleCount: particleCount, origin: origin, layer: layer)
+            SpraySimulation(view: particles, impulseCount: change, particleCount: particleCount, haptics: haptics, origin: origin, layer: layer)
         })
     }
 }
@@ -27,6 +28,8 @@ internal struct SpraySimulation<ParticleView: View>: ViewModifier, Simulative {
     var impulseCount: Int = 0
 
     var particleCount: Int = 11
+
+    var haptics: Bool = true
 
     var initialVelocity: CGFloat = 0.0
 
@@ -49,10 +52,11 @@ internal struct SpraySimulation<ParticleView: View>: ViewModifier, Simulative {
     @Environment(\.particleLayerNames)
     var particleLayerNames
 
-    init(view: ParticleView, impulseCount: Int, particleCount: Int = 11, initialVelocity: CGFloat = 0.0, origin: UnitPoint = .center, layer: ParticleLayer) {
+    init(view: ParticleView, impulseCount: Int, particleCount: Int = 11, haptics: Bool = true, initialVelocity: CGFloat = 0.0, origin: UnitPoint = .center, layer: ParticleLayer) {
         self.particle = view
         self.impulseCount = impulseCount
         self.particleCount = particleCount
+        self.haptics = haptics
         self.initialVelocity = initialVelocity
         self.origin = origin
         self.layer = layer
@@ -173,7 +177,7 @@ internal struct SpraySimulation<ParticleView: View>: ViewModifier, Simulative {
             .particleLayerBackground(layer: layer, isEnabled: !isSimulationPaused) {
                 overlay
             }
-            .usesCustomHaptics()
+            .modifier(HapticModifier(isEnabled: haptics))
             .onChange(of: impulseCount) { newValue in
                 let ping = Ping(
                     id: UUID(),
@@ -187,7 +191,7 @@ internal struct SpraySimulation<ParticleView: View>: ViewModifier, Simulative {
                 }
 
                 #if os(iOS)
-                if let hapticPattern {
+                if haptics, let hapticPattern {
                     Haptics.play(hapticPattern)
                 }
                 #endif
@@ -250,6 +254,18 @@ internal struct SpraySimulation<ParticleView: View>: ViewModifier, Simulative {
         )
     }
     #endif
+}
+
+private struct HapticModifier: ViewModifier {
+    var isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.usesCustomHaptics()
+        } else {
+            content
+        }
+    }
 }
 
 private struct RelativeOffsetModifier: GeometryEffect {

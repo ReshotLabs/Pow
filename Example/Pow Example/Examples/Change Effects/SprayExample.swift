@@ -60,6 +60,7 @@ struct SprayExample: View, Example {
         - Parameters:
             - `origin`: The origin of the particles.
             - `particleCount`: The number of particles to emit.
+            - `haptics`: Whether to play the spray haptics.
             - `particles`: The particles to emit.
         """)
     }
